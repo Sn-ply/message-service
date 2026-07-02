@@ -1,0 +1,53 @@
+version: '3.9'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: snaply
+      POSTGRES_PASSWORD: snaply_secret
+      POSTGRES_DB: messages
+    ports:
+      - "5434:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U snaply"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --requirepass redis_secret
+    ports:
+      - "6379:6379"
+
+  kafka:
+    image: apache/kafka:3.6.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,PLAINTEXT_HOST://0.0.0.0:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+    ports:
+      - "29092:29092"
+
+  message-service:
+    build: .
+    ports:
+      - "8087:8087"
+    environment:
+      DATABASE_URL: postgres://snaply:snaply_secret@postgres:5432/messages?sslmode=disable
+      REDIS_ADDR: redis:6379
+      REDIS_PASSWORD: redis_secret
+      KAFKA_BROKERS: kafka:9092
+      SERVER_PORT: 8087
+      API_GATEWAY_INTERNAL_URL: http://host.docker.internal:8080
+      USER_SERVICE_URL: http://host.docker.internal:8081
+      INTERNAL_SECRET: change_me_internal_secret
+    depends_on:
+      postgres:
+        condition: service_healthy
